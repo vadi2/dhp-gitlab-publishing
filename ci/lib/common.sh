@@ -277,6 +277,9 @@ save_txcache() {
 # Build with the repo's own _genonce.sh, which runs SUSHI internally.
 # _genonce.sh hard-exports JAVA_TOOL_OPTIONS="-Xms6g -Xmx12g", so the heap is
 # capped through _JAVA_OPTIONS, which the JVM applies after JAVA_TOOL_OPTIONS.
+# Both guides moved it from the repo root to scripts/ on 2026-11-26; tags from
+# before that still have it at the root. It resolves input-cache/ and the IG
+# against the working directory, so it runs from the repo root either way.
 run_genonce() {
   local log_file="${1:-$IG_SRC/build.log}"
   shift || true
@@ -289,12 +292,20 @@ run_genonce() {
     log "clearing stale $IG_SRC/output"
     rm -rf "${IG_SRC:?}/output"
   fi
-  log "building with ./_genonce.sh ${extra[*]:-} (log: $log_file)"
+  local genonce
+  if [ -f "$IG_SRC/scripts/_genonce.sh" ]; then
+    genonce=scripts/_genonce.sh
+  elif [ -f "$IG_SRC/_genonce.sh" ]; then
+    genonce=_genonce.sh
+  else
+    die "no _genonce.sh in $IG_SRC/scripts or $IG_SRC"
+  fi
+  log "building with ./$genonce ${extra[*]:-} (log: $log_file)"
   local start; start=$(date +%s)
-  chmod +x "$IG_SRC/_genonce.sh"
-  ( cd "$IG_SRC" && ./_genonce.sh "${extra[@]}" ) >"$log_file" 2>&1 || {
+  chmod +x "$IG_SRC/$genonce"
+  ( cd "$IG_SRC" && "./$genonce" "${extra[@]}" ) >"$log_file" 2>&1 || {
     tail -60 "$log_file" >&2
-    die "_genonce.sh failed, see $log_file"
+    die "$genonce failed, see $log_file"
   }
   log "build finished in $(( ($(date +%s) - start) / 60 ))m$(( ($(date +%s) - start) % 60 ))s"
 }

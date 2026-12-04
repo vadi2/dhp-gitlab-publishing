@@ -10,7 +10,7 @@
 # What it does:
 #   1. refuses if that version is already published (package-list.json entry or
 #      an existing version folder in the web root)
-#   2. builds the IG with ./_genonce.sh - -go-publish requires output/qa.json
+#   2. builds the IG with the repo's _genonce.sh - -go-publish requires output/qa.json
 #      and output/package.tgz to be present before it will start
 #   3. writes publication-request.json if the repo does not carry one
 #   4. runs `publisher.jar -go-publish`, which rebuilds the IG twice more (once
