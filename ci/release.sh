@@ -325,8 +325,13 @@ PUBLISH_LOG="${PUBLISH_LOG:-$IG_SRC/go-publish.log}"
 log "running -go-publish (this rebuilds the IG twice; expect 2-3x a normal build)"
 start=$(date +%s)
 
+# -publish-allow-active-content: since IG Publisher 3.0.10 a publication build
+# stops on active content the HL7 ci-build forbids, such as the DHP theme's
+# scripts, and on XML it can't scan (expansions.xml is over the JDK's 100 KB
+# entity limit). DHP publishes at dhp.uz, not on the HL7 ci-build.
 set +e
 java $JAVA_HEAP -jar "$PUBLISHER_JAR" -go-publish \
+  -publish-allow-active-content \
   -source    "$IG_SRC" \
   -web       "$WEB_ROOT" \
   -registry  "$IG_REGISTRY/fhir-ig-list.json" \
