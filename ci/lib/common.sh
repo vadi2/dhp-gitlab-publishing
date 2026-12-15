@@ -27,6 +27,9 @@ TXCACHE_SEED="${TXCACHE_SEED:-}"               # optional seed for input-cache/t
 ZIPS_DIR="${ZIPS_DIR:-$DHP_DATA/zips}"         # -go-publish's release zips
 SITE_URL="${SITE_URL:-https://dhp.uz}"         # what WEB_ROOT is served as
 JAVA_HEAP="${JAVA_HEAP:--Xmx12g}"
+# Templates with scripts that HL7 doesn't list as trusted: since IG Publisher
+# 3.0.10 a build or -go-publish stops on one unless told to trust it.
+TRUSTED_TEMPLATES="${TRUSTED_TEMPLATES:-uz.dhp.template}"
 
 # Local copy of the two scripts the HL7 history template hard-codes to
 # hl7.org; vendored by setup-webroot.sh, linked by localise_history_scripts.
@@ -274,6 +277,18 @@ save_txcache() {
 
 # ---------------------------------------------------------------------- build
 
+# -trust-template for the template ig.ini names, one per line, if it is one of
+# TRUSTED_TEMPLATES. Older tags name another template and get nothing.
+trust_template_args() {
+  local t
+  [ -f "$IG_SRC/ig.ini" ] || return 0
+  t="$(sed -n 's/^template *= *\([^#[:space:]]*\).*/\1/p' "$IG_SRC/ig.ini" 2>/dev/null | head -1)"
+  [ -n "$t" ] || return 0
+  case " $TRUSTED_TEMPLATES " in
+    *" $t "*) printf '%s\n' -trust-template "$t" ;;
+  esac
+}
+
 # Build with the repo's own _genonce.sh, which runs SUSHI internally.
 # _genonce.sh hard-exports JAVA_TOOL_OPTIONS="-Xms6g -Xmx12g", so the heap is
 # capped through _JAVA_OPTIONS, which the JVM applies after JAVA_TOOL_OPTIONS.
@@ -284,7 +299,9 @@ run_genonce() {
   local log_file="${1:-$IG_SRC/build.log}"
   shift || true
   # _genonce.sh forwards "$*" to the publisher, so extra arguments land there.
-  local extra=( "$@" )
+  local extra=( "$@" ) trust
+  mapfile -t trust < <(trust_template_args)
+  extra+=( ${trust[@]+"${trust[@]}"} )
   export _JAVA_OPTIONS="${_JAVA_OPTIONS:-} $JAVA_HEAP"
   # A reused checkout can still hold output/ from a different version, and
   # -go-publish clones and zips the whole source folder, stale files included.

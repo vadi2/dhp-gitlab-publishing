@@ -329,9 +329,13 @@ start=$(date +%s)
 # stops on active content the HL7 ci-build forbids, such as the DHP theme's
 # scripts, and on XML it can't scan (expansions.xml is over the JDK's 100 KB
 # entity limit). DHP publishes at dhp.uz, not on the HL7 ci-build.
+# -trust-template (see trust_template_args): -go-publish passes it on to the
+# builds it runs, which stop on the DHP template otherwise.
+mapfile -t TRUST_ARGS < <(trust_template_args)
 set +e
 java $JAVA_HEAP -jar "$PUBLISHER_JAR" -go-publish \
   -publish-allow-active-content \
+  ${TRUST_ARGS[@]+"${TRUST_ARGS[@]}"} \
   -source    "$IG_SRC" \
   -web       "$WEB_ROOT" \
   -registry  "$IG_REGISTRY/fhir-ig-list.json" \

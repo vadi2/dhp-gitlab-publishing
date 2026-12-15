@@ -500,7 +500,7 @@ version left; then retry with `ALLOW_REPUBLISH=1`.
 Other environment variables the scripts read, with defaults: `DHP_DATA` (`/srv/dhp`) and the paths derived
 from it - `WEB_ROOT` (`$DHP_DATA/webroot`), `PUBLICATION_DIR` (`$DHP_DATA/publication`), `PUBLISHER_CACHE`
 (`$DHP_DATA/publisher-cache`), `ZIPS_DIR` (`$DHP_DATA/zips`), `TXCACHE_SEED` (set per package id by the
-pipeline, unset by hand means no seeding); `JAVA_HEAP` (`-Xmx12g`); `CI_BUILD_REPO_URL` (`CI_PROJECT_URL`),
+pipeline, unset by hand means no seeding); `JAVA_HEAP` (`-Xmx12g`); `TRUSTED_TEMPLATES` (`uz.dhp.template`: the templates with scripts that builds and `-go-publish` get `-trust-template` for, when `ig.ini` names one); `CI_BUILD_REPO_URL` (`CI_PROJECT_URL`),
 `DHP_CI_PROJECT` (empty: scripts on the `ci` branch), `DHP_CI_REF` (`ci`, or the default branch of
 `DHP_CI_PROJECT`), `PUB_MODE` (`milestone`), `PUB_RELEASE_LABEL` (the publication status, `draft` for
 0.x, used when `sushi-config.yaml` says `releaseLabel: ci-build`), `FAIL_ON_QA_ERRORS` (`0`; `0`, `false`, `no` and `off` mean
