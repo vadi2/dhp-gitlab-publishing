@@ -38,8 +38,9 @@ the root serves the latest release.
   `zip` - what the guides' GitHub Actions install - and 16 GB of RAM: the publisher runs with a 12 GB heap.
 - Disk on the runner host: about 2.1 GB in the web root per core release, half that per integrations
   release (`release.sh` deletes `full-ig.zip`, `expansions.json`, `expansions.xml` and `package.db`, about
-  600 MB, from every version folder after each release; the root and `ci-build` keep theirs), plus 12 GB free for temp, which peaks around 11 GB and grows as versions accumulate, because
-  publishing version N copies every earlier version through temp. Caches add a few GB.
+  600 MB, from every version folder after each release; the root and `ci-build` keep theirs), plus free space for a
+  release while it runs: about 60 GB of temp for integrations in December 2026. It grows with every version,
+  because publishing version N copies every earlier version through temp. Caches add a few GB.
 - Outbound network from the runner host:
 
   | Host | For |
@@ -491,10 +492,11 @@ Defaults to check before use:
 
 Before debugging a job that stopped: `jq` is required; `$DHP_DATA/webroot` must exist, be writable by the
 runner user and hold `publish-setup.json`, so a job cannot write the site somewhere nobody serves;
-publications serialise on `$WEB_ROOT/.publish.lock` with `flock` for up to `WEB_LOCK_WAIT`; and both jobs
-check free space first, about 20 GB for temp and for the web root. A half-published release is recoverable
-with `ci/release-rollback.sh <version> --yes`, which removes that version folder and its entries from
-`package-list.json`, both site feeds and `package-registry.json`, re-pointing `current` at the newest
+publications serialise on `$WEB_ROOT/.publish.lock` with `flock` for up to `WEB_LOCK_WAIT`; and a release
+works out the space it needs from the size of the guide's web folder and of the build, and stops before
+publishing if it is not there. Temp is emptied before and after every release, failed ones included. A
+half-published release is recoverable with `ci/release-rollback.sh <version> --yes`, which removes that
+version folder and its entries from `package-list.json`, both site feeds and `package-registry.json`, re-pointing `current` at the newest
 version left; then retry with `ALLOW_REPUBLISH=1`.
 
 Other environment variables the scripts read, with defaults: `DHP_DATA` (`/srv/dhp`) and the paths derived
@@ -505,7 +507,7 @@ pipeline, unset by hand means no seeding); `JAVA_HEAP` (`-Xmx12g`); `CI_BUILD_RE
 `DHP_CI_PROJECT`), `PUB_MODE` (`milestone`), `PUB_RELEASE_LABEL` (the publication status, `draft` for
 0.x, used when `sushi-config.yaml` says `releaseLabel: ci-build`), `FAIL_ON_QA_ERRORS` (`0`; `0`, `false`, `no` and `off` mean
 off and anything else means on, so a typo leaves the gate on), `GATE_WARM_TXCACHE` (`0`), `ALLOW_REPUBLISH`
-(`0`), `PRUNE_FILES` (`full-ig.zip expansions.json expansions.xml package.db`; empty turns pruning off), `ROLLBACK_ASSUME_YES` (`0`), `KEEP_ZIP` (`0`), `NEED_TEMP_GB` and `NEED_WEB_GB` (`20`),
+(`0`), `PRUNE_FILES` (`full-ig.zip expansions.json expansions.xml package.db`; empty turns pruning off), `ROLLBACK_ASSUME_YES` (`0`), `KEEP_ZIP` (`0`), `NEED_TEMP_GB` and `NEED_WEB_GB` (unset: worked out for each release), `KEEP_PUB_TEMP` (`0`; `1` keeps temp until the next release),
 `WEB_LOCK_WAIT` (`21600`), `CI_BUILD_TAG_GRACE` (`120`), `PUBLISHER_VERSION` (unset: the newest release, checked on every run), `PUBLISHER_REFRESH` (`0`), `STAGING_DIR`
 (`$WEB_ROOT/.staging`), `HIST_ASSETS_DIR` (`$WEB_ROOT/fhir/assets-hist`).
 
