@@ -58,6 +58,7 @@ fi
 if [ "$SKIP_DEPLOY" != "1" ]; then
   require_web_root
   lock_web_root
+  remove_zip_stand_ins
   trap trim_build EXIT
 fi
 

@@ -552,7 +552,7 @@ versions_without_zip() {
   local d
   for d in "$IG_WEB_DIR"/*/; do
     [[ "$(basename "$d")" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-    [ -n "$(find "${d}full-ig.zip" -size +8k 2>/dev/null)" ] || printf '%s\n' "${d%/}"
+    [ -n "$(find -L "${d}full-ig.zip" -size +8k 2>/dev/null)" ] || printf '%s\n' "${d%/}"
   done
 }
 
@@ -563,10 +563,13 @@ add_zip_stand_ins() {
   local d
   while IFS= read -r d; do
     [ -n "$d" ] || continue
+    rm -f "$d/full-ig.zip"
     head -c 4096 /dev/zero > "$d/full-ig.zip"
   done <<<"$(versions_without_zip)"
 }
 
+# Releases, rollbacks and ci-builds start with this, because a killed release
+# leaves its stand-ins on the site.
 remove_zip_stand_ins() {
   local d
   while IFS= read -r d; do

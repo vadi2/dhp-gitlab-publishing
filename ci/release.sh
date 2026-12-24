@@ -38,6 +38,7 @@ VERSION="${1:-${CI_COMMIT_TAG:-}}"
 load_ig_config
 require_web_root
 lock_web_root
+remove_zip_stand_ins
 
 # ------------------------------------------------------------------- checks
 
@@ -165,10 +166,10 @@ SUSHI_BACKUP=""
 cleanup() {
   # A second signal would end this before the checkout is restored.
   trap '' TERM INT
+  remove_zip_stand_ins
   # On failure too, or every failed release leaves less room for the next one.
   [ "${KEEP_PUB_TEMP:-0}" = "1" ] || clear_pub_temp
   trim_build
-  if prunes_full_ig_zip; then remove_zip_stand_ins; fi
   # A second copy of what is in git and on the site.
   [ "${KEEP_ZIP:-0}" = "1" ] || rm -f "$ZIPS_DIR/$IG_ID#$VERSION.zip" || true
   [ "$GENERATED_PR" = "1" ] && rm -f "$IG_SRC/publication-request.json"
