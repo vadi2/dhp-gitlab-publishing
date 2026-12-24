@@ -107,12 +107,10 @@ if [ -n "$NEWEST" ] && [ "$NEWEST" != "$VERSION" ] && \
   log "$VERSION is older than the published $NEWEST, but PUB_MODE=working, so the canonical stays on $NEWEST"
 fi
 
-# -go-publish clones the source folder twice and zips one of them, then copies
-# its working root over the web root. Running out of space part way through is
-# the likeliest way to get the half-written publication ALLOW_REPUBLISH exists
-# for, and both numbers used to only be printed.
-require_free_space "$PUB_TEMP" "${NEED_TEMP_GB:-20}" "-go-publish clones and zips the source folder here"
-require_free_space "$WEB_ROOT" "${NEED_WEB_GB:-20}"  "the published version folder is copied here"
+# A run that was killed could not clean up after itself. The web-root lock is
+# held, so nothing else is using this.
+clear_pub_temp
+require_release_space
 
 # ------------------------------------------------- publication-request.json
 #
@@ -165,11 +163,19 @@ PUB_CI_BUILD="${PUB_CI_BUILD:-$SITE_URL$IG_DEST/ci-build}"
 GENERATED_PR=0
 SUSHI_BACKUP=""
 cleanup() {
+  # A second signal would end this before the checkout is restored.
+  trap '' TERM INT
+  # On failure too, or every failed release leaves less room for the next one.
+  [ "${KEEP_PUB_TEMP:-0}" = "1" ] || clear_pub_temp
   [ "$GENERATED_PR" = "1" ] && rm -f "$IG_SRC/publication-request.json"
   [ -n "$SUSHI_BACKUP" ] && mv -f "$SUSHI_BACKUP" "$IG_SRC/sushi-config.yaml"
   return 0
 }
 trap cleanup EXIT
+# With a handler bash waits for the running command before it exits, so cleanup
+# cannot empty temp under a publisher that is still copying to the web root.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 if [ -f "$IG_SRC/publication-request.json" ]; then
   log "using the publication-request.json carried by the repository"
@@ -321,6 +327,9 @@ mkdir -p "$PUB_TEMP" "$ZIPS_DIR"
 # source tree is only there for _genonce.sh, which has now finished with it.
 drop_publisher_from_source
 
+# Again, now that the size of the build is known.
+require_release_space
+
 PUBLISH_LOG="${PUBLISH_LOG:-$IG_SRC/go-publish.log}"
 log "running -go-publish (this rebuilds the IG twice; expect 2-3x a normal build)"
 start=$(date +%s)
@@ -370,7 +379,7 @@ if [ -f "$PUB_QA" ]; then
   if [ "$PUB_ERRS" != "0" ]; then
     warn "the build that was PUBLISHED reports $PUB_ERRS errors and $PUB_WARNS warnings (the pre-build reported $ERRS and $WARNS)"
     warn "  the site at $SITE_URL$IG_DEST/ is already written, so this is a signal, not a gate"
-    # Not $PUB_QA: that lives under $PUB_TEMP, which is emptied a few lines down.
+    # Not $PUB_QA: that lives under $PUB_TEMP, which is emptied on exit.
     warn "  the findings are in the published $SITE_URL$IG_DEST/qa.html"
     warn "  if the pre-build was clean, this is gotcha 1a: -resetTx re-resolves terminology from scratch, and a warm pre-build cannot see it"
   elif [ "$PUB_ERRS" != "$ERRS" ] || [ "$PUB_WARNS" != "$WARNS" ]; then
@@ -422,12 +431,6 @@ fi
 localise_history_scripts
 
 save_txcache
-
-# The temp clones are several GB each; nothing downstream needs them.
-if [ "${KEEP_PUB_TEMP:-0}" != "1" ]; then
-  log "clearing $PUB_TEMP"
-  rm -rf "${PUB_TEMP:?}/ig-builds" "${PUB_TEMP:?}/web-root"
-fi
 
 log "published $IG_ID#$VERSION"
 log "  version : $SITE_URL$IG_DEST/$VERSION/"

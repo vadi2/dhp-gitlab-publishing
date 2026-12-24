@@ -518,23 +518,93 @@ lock_web_root() {
   log "web-root lock : $lockfile"
 }
 
-# Refuse to start a release that cannot finish. -go-publish clones the source
-# folder twice and zips one of the copies, and finishes with one copyDirectory
-# over the web root; an interruption half way through leaves a version folder
-# and a package-list.json entry for a publication that is not there, which
-# release.sh then refuses to re-run. Disk is the likeliest trigger and the
-# script used to only print the free space.
+# Empty the publisher's scratch space. -go-publish never does it: it leaves two
+# build folders per version and one copy of the guide's web folder per day, about
+# 60 GB for one integrations release.
+clear_pub_temp() {
+  local d
+  for d in "${PUB_TEMP:?}/ig-builds" "${PUB_TEMP:?}/web-root"; do
+    [ -e "$d" ] || continue
+    log "clearing $d ($(du -sh "$d" 2>/dev/null | cut -f1))"
+    rm -rf "$d" || warn "could not clear $d"
+  done
+}
+
+# Disk usage of a path in KB, 0 if it does not exist.
+kb_of() {
+  local kb=""
+  if [ -e "$1" ]; then
+    kb="$(du -skD "$1" 2>/dev/null | awk '{print $1}')" || true
+  fi
+  echo "${kb:-0}"
+}
+
+# Die unless the filesystem holding a path has the given number of KB free.
 require_free_space() {
-  local path="$1" need_gb="$2" what="$3" free_kb
-  mkdir -p "$path" 2>/dev/null || true
+  local path="$1" need_kb="$2" what="$3" free_kb
   free_kb="$(df -Pk "$path" | awk 'NR==2{print $4}')"
   case "$free_kb" in
     ''|*[!0-9]*) warn "could not read the free space at $path, skipping the check"; return 0 ;;
   esac
-  local free_gb=$(( free_kb / 1024 / 1024 ))
-  log "free space    : ${free_gb}G at $path ($what)"
-  [ "$free_kb" -ge $(( need_gb * 1024 * 1024 )) ] || die \
-    "only ${free_gb}G free at $path, a release needs about ${need_gb}G there ($what). Free space or set PUB_TEMP/WEB_ROOT to a bigger filesystem"
+  local free_gb=$(( free_kb / 1048576 )) need_gb=$(( (need_kb + 1048575) / 1048576 ))
+  log "free space    : ${free_gb}G at $path, needs about ${need_gb}G ($what)"
+  [ "$free_kb" -ge "$need_kb" ] || die \
+    "only ${free_gb}G free at $path, this release needs about ${need_gb}G there ($what). Free space, move PUB_TEMP to a bigger filesystem, or set NEED_TEMP_GB and NEED_WEB_GB if the estimate is wrong"
+}
+
+# Refuse to start a release that cannot finish. Running out of disk in the final
+# copy into the web root leaves a version folder and a package-list.json entry
+# for a publication that is not there, which release.sh then refuses to re-run.
+#
+# What -go-publish writes, all of it on disk at once by the end:
+#   $PUB_TEMP  two copies of the build folder, the guide's whole web folder, and
+#              the new version
+#   $WEB_ROOT  the new version
+#   $ZIPS_DIR  a zip of the build folder, about three full-ig.zip
+# and in both web folders a new full-ig.zip for every version that had its own
+# pruned. A first release also writes the guide's root copy.
+#
+# Before the pre-build the size of the build is unknown and counts as nothing,
+# so that call only catches a disk that is hopelessly full. The three paths are
+# normally on one filesystem, so needs are added up per filesystem.
+require_release_space() {
+  local web build out zip d unzipped=0 copies=1
+  web="$(kb_of "$IG_WEB_DIR")"
+  build="$(kb_of "$IG_SRC")"
+  out="$(kb_of "$IG_SRC/output")"
+  zip="$(kb_of "$IG_SRC/output/full-ig.zip")"
+  [ "$zip" != "0" ] || zip="$(kb_of "$IG_WEB_DIR/full-ig.zip")"
+  [ -f "$IG_WEB_DIR/index.html" ] || copies=2
+  for d in "$IG_WEB_DIR"/*/; do
+    [[ "$(basename "$d")" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    [ -f "${d}full-ig.zip" ] || unzipped=$(( unzipped + 1 ))
+  done
+
+  local new=$(( copies * out + unzipped * zip ))
+  local temp_kb=$(( (2 * build + web + new) * 105 / 100 )) web_kb=$(( new * 105 / 100 ))
+  local -A need=() at=() what=()
+  local name path kb dev
+  # Bash skips the rest of the function on a bad number, set -e or not.
+  for name in NEED_TEMP_GB NEED_WEB_GB; do
+    [[ "${!name:-0}" =~ ^[0-9]+$ ]] || die "$name='${!name}' is not a whole number of GB"
+  done
+  [ -z "${NEED_TEMP_GB:-}" ] || temp_kb=$(( 10#$NEED_TEMP_GB * 1048576 ))
+  [ -z "${NEED_WEB_GB:-}" ]  || web_kb=$(( 10#$NEED_WEB_GB * 1048576 ))
+
+  while read -r name kb path; do
+    mkdir -p "$path"
+    dev="$(stat -Lc %d "$path")"
+    need[$dev]=$(( ${need[$dev]:-0} + kb ))
+    at[$dev]="${at[$dev]:-$path}"
+    what[$dev]="${what[$dev]:+${what[$dev]} + }$name $(( (kb + 1048575) / 1048576 ))G"
+  done <<EOT
+temp $temp_kb $PUB_TEMP
+web $web_kb $WEB_ROOT
+zips $(( 3 * zip )) $ZIPS_DIR
+EOT
+  for dev in "${!need[@]}"; do
+    require_free_space "${at[$dev]}" "${need[$dev]}" "${what[$dev]}"
+  done
 }
 
 # Replace a directory with new content without ever leaving a half-written or
