@@ -39,7 +39,7 @@ the root serves the latest release.
 - Disk on the runner host: about 2.1 GB in the web root per core release, half that per integrations
   release (`release.sh` deletes `full-ig.zip`, `expansions.json`, `expansions.xml` and `package.db`, about
   600 MB, from every version folder after each release; the root and `ci-build` keep theirs), plus free space for a
-  release while it runs: about 65 GB for integrations in December 2026, if temp and the web root share a
+  release while it runs: about 70 GB for integrations in December 2026, if temp and the web root share a
   filesystem. It grows with every version, because publishing version N copies every earlier version through temp. Caches add a few GB.
 - Outbound network from the runner host:
 
