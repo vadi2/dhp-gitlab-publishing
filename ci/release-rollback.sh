@@ -47,6 +47,7 @@ require_web_root
 # Same mutex as release.sh and ci-build.sh: this rewrites the shared feeds and
 # package-registry.json, which a concurrent release also rewrites.
 lock_web_root
+remove_zip_stand_ins
 
 require_valid_package_list
 

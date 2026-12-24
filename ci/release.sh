@@ -38,6 +38,7 @@ VERSION="${1:-${CI_COMMIT_TAG:-}}"
 load_ig_config
 require_web_root
 lock_web_root
+remove_zip_stand_ins
 
 # ------------------------------------------------------------------- checks
 
@@ -165,8 +166,12 @@ SUSHI_BACKUP=""
 cleanup() {
   # A second signal would end this before the checkout is restored.
   trap '' TERM INT
+  remove_zip_stand_ins
   # On failure too, or every failed release leaves less room for the next one.
   [ "${KEEP_PUB_TEMP:-0}" = "1" ] || clear_pub_temp
+  trim_build
+  # A second copy of what is in git and on the site.
+  [ "${KEEP_ZIP:-0}" = "1" ] || rm -f "$ZIPS_DIR/$IG_ID#$VERSION.zip" || true
   [ "$GENERATED_PR" = "1" ] && rm -f "$IG_SRC/publication-request.json"
   [ -n "$SUSHI_BACKUP" ] && mv -f "$SUSHI_BACKUP" "$IG_SRC/sushi-config.yaml"
   return 0
@@ -328,7 +333,10 @@ mkdir -p "$PUB_TEMP" "$ZIPS_DIR"
 drop_publisher_from_source
 
 # Again, now that the size of the build is known.
+measure_build
+trim_build
 require_release_space
+if prunes_full_ig_zip; then add_zip_stand_ins; fi
 
 PUBLISH_LOG="${PUBLISH_LOG:-$IG_SRC/go-publish.log}"
 log "running -go-publish (this rebuilds the IG twice; expect 2-3x a normal build)"
@@ -408,12 +416,11 @@ fi
 # ------------------------------------------------------------------- prune
 #
 # -go-publish leaves full-ig.zip, expansions.json, expansions.xml and package.db
-# in the new version folder, and regenerates full-ig.zip in every earlier version
-# folder on each release, so pruning only the new folder is not enough. They run
-# to several hundred MB per version and no published page links to them. The
+# in the new version folder, and a full-ig.zip in every earlier version folder (see
+# add_zip_stand_ins), so pruning only the new folder is not enough. They run to
+# several hundred MB per version and no published page links to them. The
 # root copy of the current release and ci-build keep theirs; the .zip downloads
 # of the expansions stay everywhere. PRUNE_FILES="" turns this off.
-PRUNE_FILES="${PRUNE_FILES-full-ig.zip expansions.json expansions.xml package.db}"
 if [ -n "$PRUNE_FILES" ]; then
   for dir in "$IG_WEB_DIR"/*/; do
     [[ "$(basename "$dir")" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
