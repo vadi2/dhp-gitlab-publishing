@@ -163,13 +163,17 @@ PUB_CI_BUILD="${PUB_CI_BUILD:-$SITE_URL$IG_DEST/ci-build}"
 GENERATED_PR=0
 SUSHI_BACKUP=""
 cleanup() {
-  [ "$GENERATED_PR" = "1" ] && rm -f "$IG_SRC/publication-request.json"
-  [ -n "$SUSHI_BACKUP" ] && mv -f "$SUSHI_BACKUP" "$IG_SRC/sushi-config.yaml"
   # On failure too, or every failed release leaves less room for the next one.
   [ "${KEEP_PUB_TEMP:-0}" = "1" ] || clear_pub_temp
+  [ "$GENERATED_PR" = "1" ] && rm -f "$IG_SRC/publication-request.json"
+  [ -n "$SUSHI_BACKUP" ] && mv -f "$SUSHI_BACKUP" "$IG_SRC/sushi-config.yaml"
   return 0
 }
 trap cleanup EXIT
+# With a handler bash waits for the running command before it exits, so cleanup
+# cannot empty temp under a publisher that is still copying to the web root.
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 if [ -f "$IG_SRC/publication-request.json" ]; then
   log "using the publication-request.json carried by the repository"

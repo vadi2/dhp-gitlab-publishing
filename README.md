@@ -39,8 +39,8 @@ the root serves the latest release.
 - Disk on the runner host: about 2.1 GB in the web root per core release, half that per integrations
   release (`release.sh` deletes `full-ig.zip`, `expansions.json`, `expansions.xml` and `package.db`, about
   600 MB, from every version folder after each release; the root and `ci-build` keep theirs), plus free space for a
-  release while it runs: about 60 GB of temp for integrations in December 2026. It grows with every version,
-  because publishing version N copies every earlier version through temp. Caches add a few GB.
+  release while it runs: about 80 GB for integrations in December 2026, if temp and the web root share a
+  filesystem. It grows with every version, because publishing version N copies every earlier version through temp. Caches add a few GB.
 - Outbound network from the runner host:
 
   | Host | For |
@@ -496,8 +496,8 @@ publications serialise on `$WEB_ROOT/.publish.lock` with `flock` for up to `WEB_
 works out the space it needs from the size of the guide's web folder and of the build, and stops before
 publishing if it is not there. Temp is emptied before and after every release, failed ones included. A
 half-published release is recoverable with `ci/release-rollback.sh <version> --yes`, which removes that
-version folder and its entries from `package-list.json`, both site feeds and `package-registry.json`, re-pointing `current` at the newest
-version left; then retry with `ALLOW_REPUBLISH=1`.
+version folder and its entries from `package-list.json`, both site feeds and `package-registry.json`,
+re-pointing `current` at the newest version left; then retry with `ALLOW_REPUBLISH=1`.
 
 Other environment variables the scripts read, with defaults: `DHP_DATA` (`/srv/dhp`) and the paths derived
 from it - `WEB_ROOT` (`$DHP_DATA/webroot`), `PUBLICATION_DIR` (`$DHP_DATA/publication`), `PUBLISHER_CACHE`

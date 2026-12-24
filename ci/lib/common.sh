@@ -534,7 +534,7 @@ clear_pub_temp() {
 kb_of() {
   local kb=""
   if [ -e "$1" ]; then
-    kb="$(du -sk "$1" 2>/dev/null | awk '{print $1}')" || true
+    kb="$(du -skD "$1" 2>/dev/null | awk '{print $1}')" || true
   fi
   echo "${kb:-0}"
 }
@@ -549,7 +549,7 @@ require_free_space() {
   local free_gb=$(( free_kb / 1048576 )) need_gb=$(( (need_kb + 1048575) / 1048576 ))
   log "free space    : ${free_gb}G at $path, needs about ${need_gb}G ($what)"
   [ "$free_kb" -ge "$need_kb" ] || die \
-    "only ${free_gb}G free at $path, this release needs about ${need_gb}G there ($what). Free space, or move PUB_TEMP to a bigger filesystem"
+    "only ${free_gb}G free at $path, this release needs about ${need_gb}G there ($what). Free space, move PUB_TEMP to a bigger filesystem, or set NEED_TEMP_GB and NEED_WEB_GB if the estimate is wrong"
 }
 
 # Refuse to start a release that cannot finish. Running out of disk in the final
@@ -582,14 +582,18 @@ require_release_space() {
 
   local new=$(( copies * out + unzipped * zip ))
   local temp_kb=$(( (2 * build + web + new) * 105 / 100 )) web_kb=$(( new * 105 / 100 ))
-  [ -z "${NEED_TEMP_GB:-}" ] || temp_kb=$(( NEED_TEMP_GB * 1048576 ))
-  [ -z "${NEED_WEB_GB:-}" ]  || web_kb=$(( NEED_WEB_GB * 1048576 ))
-
   local -A need=() at=() what=()
   local name path kb dev
+  # Bash skips the rest of the function on a bad number, set -e or not.
+  for name in NEED_TEMP_GB NEED_WEB_GB; do
+    [[ "${!name:-0}" =~ ^[0-9]+$ ]] || die "$name='${!name}' is not a whole number of GB"
+  done
+  [ -z "${NEED_TEMP_GB:-}" ] || temp_kb=$(( 10#$NEED_TEMP_GB * 1048576 ))
+  [ -z "${NEED_WEB_GB:-}" ]  || web_kb=$(( 10#$NEED_WEB_GB * 1048576 ))
+
   while read -r name kb path; do
     mkdir -p "$path"
-    dev="$(stat -c %d "$path")"
+    dev="$(stat -Lc %d "$path")"
     need[$dev]=$(( ${need[$dev]:-0} + kb ))
     at[$dev]="${at[$dev]:-$path}"
     what[$dev]="${what[$dev]:+${what[$dev]} + }$name $(( (kb + 1048575) / 1048576 ))G"
