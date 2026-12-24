@@ -163,6 +163,8 @@ PUB_CI_BUILD="${PUB_CI_BUILD:-$SITE_URL$IG_DEST/ci-build}"
 GENERATED_PR=0
 SUSHI_BACKUP=""
 cleanup() {
+  # A second signal would end this before the checkout is restored.
+  trap '' TERM INT
   # On failure too, or every failed release leaves less room for the next one.
   [ "${KEEP_PUB_TEMP:-0}" = "1" ] || clear_pub_temp
   [ "$GENERATED_PR" = "1" ] && rm -f "$IG_SRC/publication-request.json"
