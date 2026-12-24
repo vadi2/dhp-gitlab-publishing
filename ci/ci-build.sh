@@ -58,6 +58,7 @@ fi
 if [ "$SKIP_DEPLOY" != "1" ]; then
   require_web_root
   lock_web_root
+  trap trim_build EXIT
 fi
 
 CI_BUILD_DIR="$IG_WEB_DIR/ci-build"

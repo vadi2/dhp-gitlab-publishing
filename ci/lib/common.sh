@@ -39,6 +39,10 @@ IG_REGISTRY="${IG_REGISTRY:-$PUBLICATION_DIR/ig-registry}"
 PUB_TEMPLATES="${PUB_TEMPLATES:-$PUBLICATION_DIR/templates}"
 PUB_TEMP="${PUB_TEMP:-$PUBLICATION_DIR/temp}"
 
+# Files release.sh deletes from every version folder after a release. Empty
+# keeps them.
+PRUNE_FILES="${PRUNE_FILES-full-ig.zip expansions.json expansions.xml package.db}"
+
 # The FHIR package cache is the runner user's ~/.fhir, which is where both the
 # publisher and SUSHI look by default. Nothing to configure.
 
@@ -530,6 +534,52 @@ clear_pub_temp() {
   done
 }
 
+# Delete a finished build from the checkout, about 12 GB, which GitLab would
+# keep until the guide's next job. The QA report stays for the job artifacts,
+# and qa.json and package.tgz are all -go-publish reads from output/.
+trim_build() {
+  [ -d "$IG_SRC/output" ] || [ -d "$IG_SRC/temp" ] || return 0
+  log "trimming the finished build in $IG_SRC"
+  rm -rf "${IG_SRC:?}/temp" || warn "could not delete $IG_SRC/temp"
+  [ -d "$IG_SRC/output" ] || return 0
+  find "$IG_SRC/output" -mindepth 1 -maxdepth 1 ! -name 'qa.*' ! -name package.tgz -exec rm -rf {} + \
+    || warn "could not trim $IG_SRC/output"
+}
+
+# The published version folders whose full-ig.zip was pruned, one per line. One
+# that is only a stand-in counts as pruned: a killed release leaves those.
+versions_without_zip() {
+  local d
+  for d in "$IG_WEB_DIR"/*/; do
+    [[ "$(basename "$d")" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    [ -n "$(find "${d}full-ig.zip" -size +8k 2>/dev/null)" ] || printf '%s\n' "${d%/}"
+  done
+}
+
+# -go-publish builds a new full-ig.zip, about 0.5 GB, for every version without
+# one of over 2000 bytes, in temp and in the web root, and then the prune step
+# deletes them all. A small stand-in makes it skip that.
+add_zip_stand_ins() {
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    head -c 4096 /dev/zero > "$d/full-ig.zip"
+  done <<<"$(versions_without_zip)"
+}
+
+remove_zip_stand_ins() {
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    rm -f "$d/full-ig.zip" || warn "could not delete the stand-in $d/full-ig.zip"
+  done <<<"$(versions_without_zip)"
+}
+
+prunes_full_ig_zip() {
+  case " $PRUNE_FILES " in *" full-ig.zip "*) return 0 ;; esac
+  return 1
+}
+
 # Disk usage of a path in KB, 0 if it does not exist.
 kb_of() {
   local kb=""
@@ -561,27 +611,29 @@ require_free_space() {
 #              the new version
 #   $WEB_ROOT  the new version
 #   $ZIPS_DIR  a zip of the build folder, about three full-ig.zip
-# and in both web folders a new full-ig.zip for every version that had its own
-# pruned. A first release also writes the guide's root copy.
+# and in both web folders a new full-ig.zip for every version without one, unless
+# add_zip_stand_ins prevents that. A first release also writes the guide's root
+# copy.
 #
-# Before the pre-build the size of the build is unknown and counts as nothing,
-# so that call only catches a disk that is hopelessly full. The three paths are
-# normally on one filesystem, so needs are added up per filesystem.
+# The size of the build comes from measure_build. Before the pre-build it counts
+# as nothing, so that call only catches a disk that is hopelessly full. The three
+# paths are normally on one filesystem, so needs are added up per filesystem.
+BUILD_KB=0 OUTPUT_KB=0 ZIP_KB=0
+measure_build() {
+  BUILD_KB="$(kb_of "$IG_SRC")"
+  OUTPUT_KB="$(kb_of "$IG_SRC/output")"
+  ZIP_KB="$(kb_of "$IG_SRC/output/full-ig.zip")"
+}
+
 require_release_space() {
-  local web build out zip d unzipped=0 copies=1
+  local web zip="$ZIP_KB" unzipped=0 copies=1
   web="$(kb_of "$IG_WEB_DIR")"
-  build="$(kb_of "$IG_SRC")"
-  out="$(kb_of "$IG_SRC/output")"
-  zip="$(kb_of "$IG_SRC/output/full-ig.zip")"
   [ "$zip" != "0" ] || zip="$(kb_of "$IG_WEB_DIR/full-ig.zip")"
   [ -f "$IG_WEB_DIR/index.html" ] || copies=2
-  for d in "$IG_WEB_DIR"/*/; do
-    [[ "$(basename "$d")" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-    [ -f "${d}full-ig.zip" ] || unzipped=$(( unzipped + 1 ))
-  done
+  prunes_full_ig_zip || unzipped="$(versions_without_zip | wc -l)"
 
-  local new=$(( copies * out + unzipped * zip ))
-  local temp_kb=$(( (2 * build + web + new) * 105 / 100 )) web_kb=$(( new * 105 / 100 ))
+  local new=$(( copies * OUTPUT_KB + unzipped * zip ))
+  local temp_kb=$(( (2 * BUILD_KB + web + new) * 105 / 100 )) web_kb=$(( new * 105 / 100 ))
   local -A need=() at=() what=()
   local name path kb dev
   # Bash skips the rest of the function on a bad number, set -e or not.
